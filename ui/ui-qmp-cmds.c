@@ -19,6 +19,7 @@
 #include "monitor/qmp-helpers.h"
 #include "qapi/qapi-commands-ui.h"
 #include "qapi/qmp/qerror.h"
+#include "qemu/bswap.h"
 #include "qemu/coroutine.h"
 #include "qemu/cutils.h"
 #include "trace.h"
@@ -213,8 +214,7 @@ void qmp_client_migrate_info(const char *protocol, const char *hostname,
     error_setg(errp, QERR_INVALID_PARAMETER_VALUE, "protocol", "'spice'");
 }
 
-#ifdef CONFIG_PIXMAN
-#ifdef CONFIG_PNG
+#if defined(CONFIG_PIXMAN) && defined(CONFIG_PNG)
 /**
  * png_save: Take a screenshot as PNG
  *
@@ -290,7 +290,8 @@ static bool png_save(int fd, pixman_image_t *image, Error **errp)
 
 static bool png_save(int fd, pixman_image_t *image, Error **errp)
 {
-    error_setg(errp, "Enable PNG support with libpng for screendump");
+    close(fd);
+    error_setg(errp, "PNG screendump requires pixman and libpng");
     return false;
 }
 
@@ -302,8 +303,20 @@ static bool ppm_save(int fd, pixman_image_t *image, Error **errp)
     int height = pixman_image_get_height(image);
     g_autoptr(Object) ioc = OBJECT(qio_channel_file_new_fd(fd));
     g_autofree char *header = NULL;
-    g_autoptr(pixman_image_t) linebuf = NULL;
-    int y;
+#ifdef CONFIG_PIXMAN
+    g_autoptr(pixman_image_t) linebuf =
+        qemu_pixman_linebuf_create(PIXMAN_BE_r8g8b8, width);
+#else
+    PixelFormat pf = qemu_pixelformat_from_pixman(pixman_image_get_format(image));
+    g_autofree uint8_t *row = g_malloc_n(width, 3);
+    const uint8_t *pixels = (const uint8_t *)pixman_image_get_data(image);
+
+    if (pf.bytes_per_pixel < 2 || pf.bytes_per_pixel > 4 ||
+        !pf.rmax || !pf.gmax || !pf.bmax) {
+        error_setg(errp, "Unsupported surface format for PPM screendump");
+        return false;
+    }
+#endif
 
     trace_ppm_save(fd, image);
 
@@ -313,12 +326,36 @@ static bool ppm_save(int fd, pixman_image_t *image, Error **errp)
         return false;
     }
 
-    linebuf = qemu_pixman_linebuf_create(PIXMAN_BE_r8g8b8, width);
-    for (y = 0; y < height; y++) {
+    for (int y = 0; y < height; y++) {
+        const char *rgb;
+
+#ifdef CONFIG_PIXMAN
         qemu_pixman_linebuf_fill(linebuf, image, width, 0, y);
-        if (qio_channel_write_all(QIO_CHANNEL(ioc),
-                                  (char *)pixman_image_get_data(linebuf),
-                                  pixman_image_get_stride(linebuf), errp) < 0) {
+        rgb = (const char *)pixman_image_get_data(linebuf);
+#else
+        const uint8_t *pixel = pixels +
+            (size_t)y * pixman_image_get_stride(image);
+
+        for (int x = 0; x < width; x++, pixel += pf.bytes_per_pixel) {
+            uint32_t value;
+
+            if (pf.bytes_per_pixel == 4) {
+                value = ldl_he_p(pixel);
+            } else if (pf.bytes_per_pixel == 2) {
+                value = lduw_he_p(pixel);
+            } else if (HOST_BIG_ENDIAN) {
+                value = lduw_be_p(pixel) << 8 | pixel[2];
+            } else {
+                value = pixel[0] | lduw_le_p(pixel + 1) << 8;
+            }
+            row[3 * x] = ((value & pf.rmask) >> pf.rshift) * 255 / pf.rmax;
+            row[3 * x + 1] = ((value & pf.gmask) >> pf.gshift) * 255 / pf.gmax;
+            row[3 * x + 2] = ((value & pf.bmask) >> pf.bshift) * 255 / pf.bmax;
+        }
+        rgb = (const char *)row;
+#endif
+        if (qio_channel_write_all(QIO_CHANNEL(ioc), rgb, (size_t)width * 3,
+                                  errp) < 0) {
             return false;
         }
     }
@@ -393,4 +430,3 @@ qmp_screendump(const char *filename, const char *device,
         }
     }
 }
-#endif /* CONFIG_PIXMAN */

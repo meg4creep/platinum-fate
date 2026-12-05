@@ -1,0 +1,103 @@
+# Platinum Fate на QEMU
+
+Локальный форк QEMU Screamer 9.1.0, исходная ревизия `1c47688ed6`.
+Машина `platinum-fate` использует Mac99, PowerPC 7400, TCG, 128 МиБ RAM
+и профиль PMU с USB-клавиатурой и мышью. По умолчанию прошивка берётся из
+`pc-bios/openbios-ppc` форка. Гостевой звук обслуживает Screamer.
+
+## Запуск
+
+Выполните из каталога `platinum-fate-qemu`. Без параметров откроется
+существующий `../platinum_fate/disks/macos91.img`.
+
+```sh
+./contrib/platinum-fate/run.py
+./contrib/platinum-fate/run.py --share-disk ../platinum_fate/disks/exchange.img
+```
+
+Первый щелчок в окне SDL захватывает мышь. F12 переключает захват, F11
+переключает полноэкранный режим. По умолчанию запрашивается 1920×1080.
+Если гостевая настройка установила 640×480, откройте «Пульты → Мониторы»
+в меню Apple и выберите 1920×1080. После штатного выключения на проверенном
+диске режим сохранился при следующей загрузке. Если на существующем диске
+появится ДискДоктор, дождитесь результата проверки и нажмите «Продолжить».
+
+Стартовый WAV из старого проекта воспроизводится через `aplay`,
+если он доступен. `--no-chime` отключает стартовый WAV. Для гостевого
+звука предусмотрены `--audio sdl`, `--audio none` и, например,
+`--audio wav,path=guest.wav`.
+
+Для загрузки с установочного CD укажите ISO. Если указать и `--disk`,
+образ HDD будет доступен установщику. Пример загрузки с CD с исправленным
+OpenBIOS предыдущего Platinum Fate и CUDA/ADB:
+
+```sh
+./contrib/platinum-fate/run.py --cdrom /home/pudge/macos91_ru.iso \
+  --rom ../platinum_fate/bios/openbios-hfs.bin --via cuda
+```
+
+## Том EXCHANGE
+
+```sh
+./contrib/platinum-fate/exchange.py list ../platinum_fate/disks/exchange.img
+./contrib/platinum-fate/exchange.py put ../platinum_fate/disks/exchange.img ./FILE.TXT
+./contrib/platinum-fate/exchange.py get ../platinum_fate/disks/exchange.img FILE.TXT ./copy.txt
+```
+
+Запуск блокирует образ EXCHANGE на время работы гостя. Выключите Mac OS
+через Finder перед переносом файлов. Формат тома остался совместим
+с исходным Platinum Fate. Для создания тома доступны `create` и
+`--template`. Утилите требуется `mtools`. Запускайте EXCHANGE с установленной
+Mac OS 9.1. С установочного CD этот FAT16-том выдаёт окно форматирования.
+
+## Сборка
+
+Готовый локальный бинарник находится в `build-pf/qemu-system-ppc`.
+Исходники QEMU 9.1 требуют пути конфигурации без пробелов. Символьная
+ссылка позволяет собрать их в текущем рабочем каталоге с пробелами.
+В этой копии уже подготовлены зависимости Meson для сборки офлайн.
+
+```sh
+qemu_src=$PWD
+qemu_work=$(mktemp -d)
+ln -s "$qemu_src" "$qemu_work/src"
+mkdir "$qemu_work/build"
+(
+  cd "$qemu_work/build"
+  "$qemu_work/src/configure" --target-list=ppc-softmmu --enable-sdl \
+    --disable-docs --disable-werror --disable-download --disable-pixman -Dfdt=internal
+  ninja qemu-system-ppc
+)
+mkdir -p build-pf
+install -m 755 "$qemu_work/build/qemu-system-ppc" build-pf/qemu-system-ppc
+```
+
+## Что перенесено
+
+| Наработка | Реализация в форке |
+| --- | --- |
+| Загрузка с ATA и CD, гостевые I/O и прерывания | Mac99, MacIO ATA/ATAPI, DBDMA, OpenPIC, OHCI и PMU или CUDA из QEMU |
+| PowerPC G4, AltiVec, FPU, BAT и страничная MMU | PowerPC TCG и MMU QEMU. Оригинальные C++ реализации и диагностические тесты остались в соседнем проекте |
+| Исправление HFS OpenBIOS | [Исходный патч](firmware/openbios-hfs-open.patch) и запуск проверенного ROM через `--rom`. Патч рассчитан на OpenBIOS `af97fd7af5e7`. Комплектный Screamer ROM представляет отдельную сборку |
+| Том обмена и защита от параллельной записи | Прежний формат FAT16/APM, перенесённая утилита, блокировка образа на время жизни QEMU |
+| SDL, захват мыши, F11/F12 и стартовый WAV | Окно QEMU SDL2 и настройки запуска Platinum Fate |
+| Кадры и диагностика гостя | QMP `screendump` в PPM даже в сборке без pixman, команды QMP для ввода, блоков, устройств и трассировки |
+
+Для автоматизированных прогонов используйте копии дисков и параметры
+`--display none --qmp stdio --no-chime`. Событие гостевого выключения
+приходит через QMP как `SHUTDOWN` с `guest: true`.
+
+## Проверки миграции
+
+| Прогон | Первый зафиксированный результат |
+| --- | --- |
+| Чистый диск ATA 2 ГиБ | Меню Finder к 31 с |
+| Чистый диск после выбора 1920×1080 и выключения через Finder | Рабочий стол 1920×1080 к 33 с |
+| Копия текущего `disks/macos91.img` | Меню Finder к 42 с после «Продолжить» в ДискДокторе |
+| Установочный CD с исправленным HFS ROM и CUDA | Рабочий стол к 22 с |
+
+Времена — верхние границы по периодическим снимкам QMP. На установленной
+системе проверены Command+W, движение мыши, монтирование EXCHANGE,
+блокировка активного тома и побайтный цикл `put → get`. Горячие клавиши
+проверены через события SDL. Гостевой «Колокол2» записан Screamer в WAV.
+Локальные журналы и кадры лежат в `build-pf/`.

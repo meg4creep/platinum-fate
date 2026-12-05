@@ -20,3 +20,6 @@ GTAGS
 *.swp
 *.patch
 *.gcov
+
+# Local Platinum Fate builds and boot captures
+/build-pf/

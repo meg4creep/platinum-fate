@@ -46,6 +46,7 @@ static bool ctrl_grab;
 static int gui_saved_grab;
 static int gui_fullscreen;
 static int gui_grab_code = KMOD_LALT | KMOD_LCTRL;
+static bool platinum_fate_hotkeys;
 static SDL_Cursor *sdl_cursor_normal;
 static SDL_Cursor *sdl_cursor_hidden;
 static int absolute_enabled;
@@ -171,7 +172,9 @@ static void sdl_update_caption(struct sdl2_console *scon)
     if (!runstate_is_running()) {
         status = " [Stopped]";
     } else if (gui_grab) {
-        if (alt_grab) {
+        if (platinum_fate_hotkeys) {
+            status = " - Press F12 to exit grab";
+        } else if (alt_grab) {
 #ifdef CONFIG_DARWIN
             status = " - Press ⌃⌥⇧G to exit grab";
 #else
@@ -370,6 +373,12 @@ static int get_mod_state(void)
     }
 }
 
+static bool is_platinum_fate_hotkey(SDL_Scancode key)
+{
+    return platinum_fate_hotkeys &&
+        (key == SDL_SCANCODE_F11 || key == SDL_SCANCODE_F12);
+}
+
 static void *sdl2_win32_get_hwnd(struct sdl2_console *scon)
 {
 #ifdef CONFIG_WIN32
@@ -391,6 +400,19 @@ static void handle_keydown(SDL_Event *ev)
     int gui_keysym = 0;
 
     if (!scon) {
+        return;
+    }
+
+    if (is_platinum_fate_hotkey(ev->key.keysym.scancode)) {
+        if (!ev->key.repeat) {
+            if (ev->key.keysym.scancode == SDL_SCANCODE_F11) {
+                toggle_full_screen(scon);
+            } else if (gui_grab) {
+                sdl_grab_end(scon);
+            } else {
+                sdl_grab_start(scon);
+            }
+        }
         return;
     }
 
@@ -479,7 +501,9 @@ static void handle_keyup(SDL_Event *ev)
     }
 
     scon->ignore_hotkeys = false;
-    sdl2_process_key(scon, &ev->key);
+    if (!is_platinum_fate_hotkey(ev->key.keysym.scancode)) {
+        sdl2_process_key(scon, &ev->key);
+    }
 }
 
 static void handle_textinput(SDL_Event *ev)
@@ -853,6 +877,9 @@ static void sdl2_display_init(DisplayState *ds, DisplayOptions *o)
     char *dir;
 
     assert(o->type == DISPLAY_TYPE_SDL);
+
+    platinum_fate_hotkeys = SDL_GetHintBoolean("PLATINUM_FATE_HOTKEYS",
+                                               SDL_FALSE);
 
     if (SDL_GetHintBoolean("QEMU_ENABLE_SDL_LOGGING", SDL_FALSE)) {
         SDL_LogSetAllPriority(SDL_LOG_PRIORITY_VERBOSE);

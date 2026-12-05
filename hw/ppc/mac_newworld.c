@@ -650,9 +650,27 @@ static const TypeInfo core99_machine_info = {
     },
 };
 
+static void platinum_fate_machine_class_init(ObjectClass *oc, void *data)
+{
+    MachineClass *mc = MACHINE_CLASS(oc);
+
+    mc->desc = "Platinum Fate Power Mac G4 (Mac OS 9)";
+    mc->default_cpu_type = POWERPC_CPU_TYPE_NAME("7400_v2.9");
+    mc->default_ram_size = 128 * MiB;
+    mc->default_boot_order = "c";
+    mc->default_machine_opts = "via=pmu,usb=on";
+}
+
+static const TypeInfo platinum_fate_machine_info = {
+    .name       = MACHINE_TYPE_NAME("platinum-fate"),
+    .parent     = MACHINE_TYPE_NAME("mac99"),
+    .class_init = platinum_fate_machine_class_init,
+};
+
 static void mac_machine_register_types(void)
 {
     type_register_static(&core99_machine_info);
+    type_register_static(&platinum_fate_machine_info);
 }
 
 type_init(mac_machine_register_types)

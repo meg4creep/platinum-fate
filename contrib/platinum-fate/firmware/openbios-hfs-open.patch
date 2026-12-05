@@ -1,0 +1,181 @@
+--- a/fs/hfs/hfs_fs.c
++++ b/fs/hfs/hfs_fs.c
+@@ -46,6 +46,7 @@
+ typedef struct {
+ 	hfsvol *vol;
+ 	hfscommon *common;
++	int fd;
+ } hfs_info_t;
+ 
+ DECLARE_NODE( hfs, 0, sizeof(hfs_info_t), "+/packages/hfs-files" );
+@@ -136,7 +137,7 @@
+ static hfsfile *
+ _do_search( hfs_info_t *mi, const char *sname )
+ {
+-	hfsvol *vol = hfs_getvol( NULL );
++	hfsvol *vol = mi->vol;
+ 
+ 	mi->common->type = FILE;
+ 	(void)_search( vol, ":", sname, &mi->common->file );
+@@ -224,20 +225,23 @@
+ static void
+ hfs_files_open( hfs_info_t *mi )
+ {
+-	int fd;
+-	char *path = my_args_copy();
++	char *args = my_args_copy();
++	char *path = args;
+ 
+ 	const char *s;
+ 	char buf[256];
+ 
+-	fd = open_ih( my_parent() );
+-	if ( fd == -1 ) {
+-		free( path );
++	mi->fd = open_ih( my_parent() );
++	if ( mi->fd == -1 ) {
++		free(args);
+ 		RET( 0 );
+ 	}
+ 
+-	mi->vol = hfs_mount(fd, 0);
++	mi->common = NULL;
++	mi->vol = hfs_mount(mi->fd, 0);
+ 	if (!mi->vol) {
++		close_io(mi->fd);
++		free(args);
+ 		RET( 0 );
+ 	}
+ 
+@@ -246,8 +250,7 @@
+ 
+ 		/* \\ is an alias for the (blessed) system folder */
+ 		if( hfs_vstat(mi->vol, &ent) < 0 || hfs_setcwd(mi->vol, ent.blessed) ) {
+-			free(path);
+-			RET( -1 );
++			goto fail;
+ 		}
+ 		path += 2;
+ 	} else {
+@@ -255,27 +258,26 @@
+ 	}
+ 
+ 	mi->common = malloc(sizeof(hfscommon));
+-	if (!mi->common) {
+-		free(path);
+-		RET( 0 );
+-	}
++	if (!mi->common)
++		goto fail;
+ 
+ 	if (strcmp(path, "\\") == 0) {
+ 		/* root directory is in fact ":" */
+ 		mi->common->dir = hfs_opendir(mi->vol, ":");
++		if (!mi->common->dir)
++			goto fail;
+ 		mi->common->type = DIR;
+-		free(path);
+-		RET( -1 );
+-	}
+-
+-	if (path[strlen(path) - 1] == '\\') {
++		free(args);
++		RET( -1 );
++	}
++
++	if (*path && path[strlen(path) - 1] == '\\') {
+ 		path[strlen(path) - 1] = 0;
+ 	}
+ 
+-	for( path-- ;; ) {
++	for (s = path; ; s = path + 1) {
+ 		int n;
+ 
+-		s = ++path;
+ 		path = strchr(s, '\\');
+ 		if( !path || !path[1])
+ 			break;
+@@ -286,9 +288,7 @@
+ 		strncpy( buf, s, n );
+ 		buf[n] = 0;
+ 		if( hfs_chdir(mi->vol, buf) ) {
+-			free(mi->common);
+-			free(path);
+-			RET( 0 );
++			goto fail;
+ 		}
+ 	}
+ 
+@@ -304,12 +304,11 @@
+ 		hfs_setcwd( mi->vol, id );
+ 
+ 		if( !(dir=hfs_opendir(mi->vol, buf)) ) {
+-			free(mi->common);
+-			free(path);
+-			RET( 0 );
++			goto fail;
+ 		}
+ 		hfs_setcwd( mi->vol, oldid );
+ 
++		mi->common->file = NULL;
+ 		while( !hfs_readdir(dir, &ent) ) {
+ 			if( ent.flags & HFS_ISDIR )
+ 				continue;
+@@ -320,7 +319,9 @@
+ 			}
+ 		}
+ 		hfs_closedir( dir );
+-		free(path);
++		if (!mi->common->file)
++			goto fail;
++		free(args);
+ 		RET( -1 );
+ 	}
+ 
+@@ -328,18 +329,23 @@
+ 	if (!mi->common->dir) {
+ 		mi->common->file = hfs_open( mi->vol, s );
+ 		if (mi->common->file == NULL) {
+-			free(mi->common);
+-			free(path);
+-			RET( 0 );
++			goto fail;
+ 		}
+ 		mi->common->type = FILE;
+-		free(path);
++		free(args);
+ 		RET( -1 );
+ 	}
+ 	mi->common->type = DIR;
+-	free(path);
++	free(args);
+ 	
+ 	RET( -1 );
++
++fail:
++	free(mi->common);
++	hfs_umount(mi->vol);
++	close_io(mi->fd);
++	free(args);
++	RET( 0 );
+ }
+ 
+ /* ( -- ) */
+@@ -352,6 +358,8 @@
+ 	else if (common->type == DIR)
+ 		hfs_closedir( common->dir );
+ 	free(common);
++	hfs_umount(mi->vol);
++	close_io(mi->fd);
+ }
+ 
+ /* ( buf len -- actlen ) */
+@@ -434,7 +442,7 @@
+ {
+ 	char buf[256], buf2[256];
+ 	hfscommon *common = mi->common;
+-	hfsvol *vol = hfs_getvol( NULL );
++	hfsvol *vol = mi->vol;
+ 	hfsdirent ent;
+ 	int start, ns;
+ 	unsigned long id;

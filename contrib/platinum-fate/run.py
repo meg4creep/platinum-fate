@@ -29,7 +29,7 @@ def ide_drive(path, index, cd=False):
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--qemu", type=Path, default=ROOT / "build-pf/qemu-system-ppc")
-    parser.add_argument("--disk", type=Path, help="raw system disk (default: existing Platinum Fate disk)")
+    parser.add_argument("--disk", type=Path, help="raw system disk (default: migrated 20 GiB disk)")
     parser.add_argument("--cdrom", type=Path, help="boot from a read-only ISO")
     parser.add_argument("--share-disk", type=Path, help="raw EXCHANGE disk")
     parser.add_argument("--ram-mib", type=int, default=128)
@@ -51,7 +51,7 @@ def parse_args():
     if not match or any(int(dimension) > 65535 for dimension in match.groups()):
         parser.error("--resolution must be WIDTHxHEIGHT (each at most 65535)")
     if args.disk is None and args.cdrom is None:
-        args.disk = LEGACY / "disks/macos91.img"
+        args.disk = LEGACY / "disks/macos91-20g.img"
     return args
 
 

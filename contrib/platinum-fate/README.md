@@ -7,8 +7,9 @@
 
 ## Запуск
 
-Выполните из каталога `platinum-fate-qemu`. Без параметров откроется
-существующий `../platinum_fate/disks/macos91.img`.
+Выполните из каталога `platinum-fate-qemu`. По умолчанию загружается
+`../platinum_fate/disks/macos91-20g.img` со скопированной установленной
+Mac OS 9.1. Исходный диск 2 ГиБ доступен через `--disk ../platinum_fate/disks/macos91.img`.
 
 ```sh
 ./contrib/platinum-fate/run.py
@@ -38,6 +39,25 @@ OpenBIOS предыдущего Platinum Fate и CUDA/ADB:
 
 ## Том EXCHANGE
 
+Рабочий `exchange.img` содержит FAT32/APM и имеет размер 5 ГиБ.
+Прежний том FAT16 на 64 МиБ сохранён как `exchange-64m.img`.
+
+### Оконный конвертер для Linux
+
+```sh
+sudo apt install ./build-pf/platinum-fate-exchange_1.0.0_all.deb
+```
+
+Откройте **Platinum Fate Exchange** из меню приложений, выберите файл или
+папку и нажмите **Упаковать и записать**. После загрузки гостя откройте
+ZIP на томе EXCHANGE через StuffIt Expander. Упаковка использует обычный
+ZIP без ZIP64. Для существующих классических приложений Mac используйте
+заранее подготовленный архив с сохранёнными ветвями ресурсов.
+
+Сборка пакета: `./contrib/platinum-fate/desktop/build-deb.sh`.
+
+### Командная строка
+
 ```sh
 ./contrib/platinum-fate/exchange.py list ../platinum_fate/disks/exchange.img
 ./contrib/platinum-fate/exchange.py put ../platinum_fate/disks/exchange.img ./FILE.TXT
@@ -45,10 +65,9 @@ OpenBIOS предыдущего Platinum Fate и CUDA/ADB:
 ```
 
 Запуск блокирует образ EXCHANGE на время работы гостя. Выключите Mac OS
-через Finder перед переносом файлов. Формат тома остался совместим
-с исходным Platinum Fate. Для создания тома доступны `create` и
-`--template`. Утилите требуется `mtools`. Запускайте EXCHANGE с установленной
-Mac OS 9.1. С установочного CD этот FAT16-том выдаёт окно форматирования.
+через Finder перед переносом файлов. Команда `create` создаёт том на 5 ГиБ,
+а `create --size-mib 64` — прежний том FAT16. Утилите требуется `mtools`.
+Запускайте EXCHANGE с установленной Mac OS 9.1.
 
 ## Сборка
 
@@ -79,7 +98,7 @@ install -m 755 "$qemu_work/build/qemu-system-ppc" build-pf/qemu-system-ppc
 | Загрузка с ATA и CD, гостевые I/O и прерывания | Mac99, MacIO ATA/ATAPI, DBDMA, OpenPIC, OHCI и PMU или CUDA из QEMU |
 | PowerPC G4, AltiVec, FPU, BAT и страничная MMU | PowerPC TCG и MMU QEMU. Оригинальные C++ реализации и диагностические тесты остались в соседнем проекте |
 | Исправление HFS OpenBIOS | [Исходный патч](firmware/openbios-hfs-open.patch) и запуск проверенного ROM через `--rom`. Патч рассчитан на OpenBIOS `af97fd7af5e7`. Комплектный Screamer ROM представляет отдельную сборку |
-| Том обмена и защита от параллельной записи | Прежний формат FAT16/APM, перенесённая утилита, блокировка образа на время жизни QEMU |
+| Том обмена и защита от параллельной записи | FAT32/APM на 5 ГиБ, поддержка старого FAT16, оконный ZIP-конвертер и блокировка на время жизни QEMU |
 | SDL, захват мыши, F11/F12 и стартовый WAV | Окно QEMU SDL2 и настройки запуска Platinum Fate |
 | Кадры и диагностика гостя | QMP `screendump` в PPM даже в сборке без pixman, команды QMP для ввода, блоков, устройств и трассировки |
 
@@ -101,3 +120,7 @@ install -m 755 "$qemu_work/build/qemu-system-ppc" build-pf/qemu-system-ppc
 блокировка активного тома и побайтный цикл `put → get`. Горячие клавиши
 проверены через события SDL. Гостевой «Колокол2» записан Screamer в WAV.
 Локальные журналы и кадры лежат в `build-pf/`.
+
+На расширенной копии установленной системы проверены HFS+, холодная
+загрузка до Finder и одновременное подключение тома EXCHANGE на 5 ГиБ.
+Finder показал `PFTEST.ZIP` из конвертера и 4,99 ГБ свободного места на EXCHANGE.

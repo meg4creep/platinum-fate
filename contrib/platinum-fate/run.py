@@ -41,6 +41,8 @@ def parse_args():
                         help="override the default PMU and USB input profile")
     parser.add_argument("--display", choices=["sdl", "none"], default="sdl")
     parser.add_argument("--audio", default="sdl", help="audio driver and options")
+    parser.add_argument("--network", choices=["none", "user"], default="none",
+                        help="enable Mac99 Ethernet with IPv4 DHCP and NAT (default: none)")
     parser.add_argument("--chime", type=Path, default=LEGACY / "media/startup-chime.wav")
     parser.add_argument("--no-chime", action="store_true")
     parser.add_argument("--qmp", help="monitor connection, e.g. stdio")
@@ -80,11 +82,12 @@ def main():
         sys.exit("Platinum Fate: исполняемый файл эмулятора не найден. Собери эмулятор по README.")
 
     machine = "platinum-fate" + (f",via={args.via}" if args.via else "")
+    nic = "user,model=sungem,id=pfnet,ipv6=off" if args.network == "user" else "none"
     command = [str(qemu), "-L", str(ROOT / "pc-bios"), "-machine", machine,
                "-accel", "tcg", "-m", str(args.ram_mib), "-g", args.resolution + "x32",
                "-vga", "std", "-global", "VGA.edid=off",
                "-name", "Platinum Fate", "-display", args.display, "-audio", args.audio,
-               "-monitor", "none", "-serial", "none", "-parallel", "none", "-nic", "none",
+               "-monitor", "none", "-serial", "none", "-parallel", "none", "-nic", nic,
                "-boot", "d" if args.cdrom else "c"]
     if args.qmp:
         command += ["-qmp", args.qmp]

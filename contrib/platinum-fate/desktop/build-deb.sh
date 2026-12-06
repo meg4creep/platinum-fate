@@ -5,7 +5,7 @@ desktop_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 repo_dir=$(CDPATH= cd -- "$desktop_dir/../../.." && pwd)
 output_dir=${1:-"$repo_dir/build-pf"}
 package=platinum-fate-exchange
-version=1.2.0
+version=1.3.0
 stage=$(mktemp -d)
 trap 'rm -rf -- "$stage"' EXIT
 

@@ -11,7 +11,7 @@ EXCHANGE — второй виртуальный диск. Рабочий цик
 
    ```sh
    ./contrib/platinum-fate/desktop/build-deb.sh
-   sudo apt install ./build-pf/platinum-fate-exchange_1.2.0_all.deb
+   sudo apt install ./build-pf/platinum-fate-exchange_1.3.0_all.deb
    ```
 
 3. Открой **Platinum Fate Exchange** из меню Linux. В **Настройки запуска…**

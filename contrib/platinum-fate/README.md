@@ -37,6 +37,40 @@ OpenBIOS предыдущего Platinum Fate и CUDA/ADB:
   --rom ../platinum_fate/bios/openbios-hfs.bin --via cuda
 ```
 
+## Ethernet
+
+Platinum Fate 1.3.0 подключает к Mac99 эмулируемую PCI-карту **Apple
+UniNorth GMAC** (модель QEMU `sungem`). SLIRP предоставляет гостю IPv4,
+DHCP, DNS и NAT без настройки сетевого интерфейса Linux.
+
+1. Соберите эмулятор с `--enable-slirp` и запустите гостя:
+
+   ```sh
+   ./contrib/platinum-fate/run.py --disk /путь/к/macos9.img --network user
+   ```
+
+   В **Platinum Fate Exchange** ту же опцию можно сохранить в **Настройки
+   запуска… → Подключить Ethernet (DHCP и NAT)**.
+2. Откройте **Apple → Пульты → TCP/IP**. Выберите **Ethernet** и
+   **Используя сервер DHCP**, закройте окно и сохраните настройки.
+3. Откройте сетевую программу, чтобы активировать TCP/IP. При повторном
+   открытии панели ожидаются адрес `10.0.2.15`, маска `255.255.255.0`,
+   шлюз `10.0.2.2` и DNS `10.0.2.3`. Для проверки можно открыть из гостя
+   локальную страницу `http://10.0.2.2:8000/`, предварительно запустив
+   на Linux `python3 -m http.server 8000 --bind 127.0.0.1 --directory /путь/к/тестовой-папке`.
+
+Если Ethernet отсутствует в списке, проверьте, что при запуске включена
+сеть и в госте активны расширения Ethernet и Open Transport. Если QEMU
+отклоняет сетевой бэкенд `user`, проверьте наличие `user` в выводе
+`build-pf/qemu-system-ppc -netdev help` и при необходимости пересоберите
+эмулятор с libslirp.
+
+В режиме NAT соединения инициирует гость. Доступ с физической сети к
+гостю и AppleTalk через NAT не предусмотрены. Совместимость с современными
+HTTPS-сайтами зависит от TLS и сертификатов браузера Mac OS 9.
+`--network none` отключает адаптер и действует по умолчанию.
+[Сетевая документация QEMU](https://www.qemu.org/docs/master/system/devices/net.html).
+
 ## Том EXCHANGE
 
 Рабочий `exchange.img` содержит FAT32/APM и имеет размер 5 ГиБ.
@@ -45,7 +79,7 @@ OpenBIOS предыдущего Platinum Fate и CUDA/ADB:
 ### Оконный конвертер для Linux
 
 ```sh
-sudo apt install ./build-pf/platinum-fate-exchange_1.2.0_all.deb
+sudo apt install ./build-pf/platinum-fate-exchange_1.3.0_all.deb
 ```
 
 Откройте **Platinum Fate Exchange** из меню приложений. Пока эмулятор
@@ -82,7 +116,8 @@ ZIP без ZIP64. Для существующих классических пр�
 При первой сборке с чистого клона конфигуратор загружает зависимости Meson.
 Для локальной копии с подготовленными зависимостями можно добавить
 `--disable-download`. На Debian нужны `build-essential`, `ninja-build`,
-`pkg-config`, `python3-venv`, `libglib2.0-dev`, `libsdl2-dev` и `git`.
+`pkg-config`, `python3-venv`, `libglib2.0-dev`, `libsdl2-dev`,
+`libslirp-dev` и `git`.
 
 ```sh
 qemu_src=$PWD
@@ -91,7 +126,7 @@ ln -s "$qemu_src" "$qemu_work/src"
 mkdir "$qemu_work/build"
 (
   cd "$qemu_work/build"
-  "$qemu_work/src/configure" --target-list=ppc-softmmu --enable-sdl \
+  "$qemu_work/src/configure" --target-list=ppc-softmmu --enable-sdl --enable-slirp \
     --disable-docs --disable-werror --disable-pixman -Dfdt=internal
   ninja qemu-system-ppc
 )
@@ -108,6 +143,7 @@ install -m 755 "$qemu_work/build/qemu-system-ppc" build-pf/qemu-system-ppc
 | Исправление HFS OpenBIOS | [Исходный патч](firmware/openbios-hfs-open.patch) и запуск проверенного ROM через `--rom`. Патч рассчитан на OpenBIOS `af97fd7af5e7`. Комплектный Screamer ROM представляет отдельную сборку |
 | Том обмена и защита от параллельной записи | FAT32/APM на 5 ГиБ, поддержка старого FAT16, оконный ZIP-конвертер и блокировка на время жизни QEMU |
 | SDL, захват мыши, F11/F12 и стартовый WAV | Окно QEMU SDL2 и настройки запуска Platinum Fate |
+| Ethernet | Apple UniNorth GMAC в Mac99 и IPv4 DHCP/NAT через libslirp |
 | Кадры и диагностика гостя | QMP `screendump` в PPM даже в сборке без pixman, команды QMP для ввода, блоков, устройств и трассировки |
 
 Для автоматизированных прогонов используйте копии дисков и параметры

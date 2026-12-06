@@ -121,6 +121,7 @@ class ExchangeWindow:
         self.image = tk.StringVar(value=paths.get("exchange") or str(DEFAULT_IMAGE))
         self.disk = tk.StringVar(value=paths.get("disk") or str(DEFAULT_DISK))
         self.launcher = tk.StringVar(value=paths.get("launcher") or str(LAUNCHER))
+        self.network = tk.BooleanVar(value=paths.get("network") == "user")
         self.name = tk.StringVar(value="TRANSFER.ZIP")
         self.status = tk.StringVar(value="Выключи Mac OS перед записью на EXCHANGE.")
         self.messages = Queue()
@@ -178,7 +179,8 @@ class ExchangeWindow:
     def remember_paths(self) -> None:
         try:
             save_paths({"exchange": self.image.get(), "disk": self.disk.get(),
-                        "launcher": self.launcher.get()})
+                        "launcher": self.launcher.get(),
+                        "network": "user" if self.network.get() else "none"})
         except OSError as error:
             messagebox.showwarning("Platinum Fate Exchange",
                                    f"Настройки действуют до закрытия окна. {error}", parent=self.root)
@@ -193,6 +195,7 @@ class ExchangeWindow:
         dialog.columnconfigure(0, weight=1)
         disk = tk.StringVar(value=self.disk.get())
         launcher = tk.StringVar(value=self.launcher.get())
+        network = tk.BooleanVar(value=self.network.get())
 
         def choose(field, filters):
             selection = filedialog.askopenfilename(parent=dialog, filetypes=filters)
@@ -208,12 +211,15 @@ class ExchangeWindow:
         def apply():
             self.disk.set(disk.get().strip())
             self.launcher.set(launcher.get().strip())
+            self.network.set(network.get())
             self.remember_paths()
             dialog.destroy()
 
         add_row(0, "Системный диск Mac OS 9 (RAW)", disk, [("Образы дисков", "*.img")])
         add_row(2, "Скрипт запуска из исходников", launcher, [("Скрипт запуска", "run.py")])
-        ttk.Button(panel, text="Сохранить", command=apply).grid(row=4, column=1, pady=(12, 0))
+        ttk.Checkbutton(panel, text="Подключить Ethernet (DHCP и NAT)",
+                        variable=network).grid(row=4, column=0, sticky="w", pady=(12, 0))
+        ttk.Button(panel, text="Сохранить", command=apply).grid(row=5, column=1, pady=(12, 0))
         dialog.grab_set()
 
     def start(self) -> None:
@@ -269,9 +275,13 @@ class ExchangeWindow:
             return
         errors = None
         try:
+            command = [sys.executable, launcher, "--disk", disk.resolve(),
+                       "--share-disk", image.resolve()]
+            if self.network.get():
+                command += ["--network", "user"]
             errors = tempfile.TemporaryFile()
             process = subprocess.Popen(
-                [sys.executable, launcher, "--disk", disk.resolve(), "--share-disk", image.resolve()],
+                command,
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                 stderr=errors, start_new_session=True,
             )

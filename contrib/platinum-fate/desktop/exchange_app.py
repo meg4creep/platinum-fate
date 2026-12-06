@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Package a file or directory as a ZIP and copy it to a Platinum Fate disk."""
+"""Launch Platinum Fate and send ZIP archives to its EXCHANGE disk."""
 
+import json
 import os
 from pathlib import Path
 from queue import Empty, Queue
@@ -15,11 +16,41 @@ import unicodedata
 from zipfile import ZIP_DEFLATED, LargeZipFile, ZipFile
 
 
-DEFAULT_IMAGE = (Path.home() / "Documents/ChatGPT/Mac OS 9 Emulator"
-                 / "platinum_fate/disks/exchange.img")
+PROJECT = Path.home() / "Documents/ChatGPT/Mac OS 9 Emulator"
+DEFAULT_IMAGE = PROJECT / "platinum_fate/disks/exchange.img"
+DEFAULT_DISK = PROJECT / "platinum_fate/disks/macos91-20g.img"
+CONFIG = (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+          / "platinum-fate-exchange/settings.json")
+ICON = Path(__file__).with_name("platinum-fate.png")
+LAUNCHER = Path(__file__).resolve().parents[1] / "run.py"
+if not LAUNCHER.is_file():
+    LAUNCHER = PROJECT / "platinum-fate-qemu/contrib/platinum-fate/run.py"
 EXCHANGE = Path(__file__).with_name("exchange.py")
 if not EXCHANGE.is_file():
     EXCHANGE = Path(__file__).resolve().parents[1] / "exchange.py"
+
+
+def load_paths() -> dict:
+    try:
+        paths = json.loads(CONFIG.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(paths, dict):
+        return {}
+    return {key: value for key, value in paths.items() if isinstance(value, str)}
+
+
+def save_paths(paths: dict) -> None:
+    CONFIG.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=CONFIG.parent,
+                                     delete=False) as output:
+        pending = Path(output.name)
+        try:
+            json.dump(paths, output, ensure_ascii=False)
+            output.close()
+            pending.replace(CONFIG)
+        finally:
+            pending.unlink(missing_ok=True)
 
 
 def suggested_name(path: Path) -> str:
@@ -85,15 +116,21 @@ def send(source: Path, image: Path, name: str, report=lambda message: None) -> N
 class ExchangeWindow:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        paths = load_paths()
         self.source = tk.StringVar()
-        self.image = tk.StringVar(value=str(DEFAULT_IMAGE))
+        self.image = tk.StringVar(value=paths.get("exchange") or str(DEFAULT_IMAGE))
+        self.disk = tk.StringVar(value=paths.get("disk") or str(DEFAULT_DISK))
+        self.launcher = tk.StringVar(value=paths.get("launcher") or str(LAUNCHER))
         self.name = tk.StringVar(value="TRANSFER.ZIP")
         self.status = tk.StringVar(value="Выключи Mac OS перед записью на EXCHANGE.")
         self.messages = Queue()
         self.working = False
 
         root.title("Platinum Fate Exchange")
-        root.minsize(580, 240)
+        if ICON.is_file():
+            self.icon = tk.PhotoImage(file=ICON)
+            root.iconphoto(True, self.icon)
+        root.minsize(600, 275)
         root.columnconfigure(0, weight=1)
         panel = ttk.Frame(root, padding=18)
         panel.grid(sticky="nsew")
@@ -113,8 +150,12 @@ class ExchangeWindow:
         ttk.Entry(panel, textvariable=self.name, width=17).grid(row=5, column=0, sticky="w")
         self.submit = ttk.Button(panel, text="Упаковать и записать", command=self.start)
         self.submit.grid(row=5, column=1, columnspan=2, sticky="ew", padx=(8, 0))
+        self.launch_button = ttk.Button(panel, text="Запустить Mac OS 9", command=self.launch)
+        self.launch_button.grid(row=6, column=0, sticky="ew", pady=(14, 0))
+        ttk.Button(panel, text="Настройки запуска…", command=self.settings).grid(
+            row=6, column=1, columnspan=2, sticky="ew", padx=(8, 0), pady=(14, 0))
         ttk.Label(panel, textvariable=self.status, wraplength=530).grid(
-            row=6, column=0, columnspan=3, sticky="w", pady=(14, 0))
+            row=7, column=0, columnspan=3, sticky="w", pady=(8, 0))
         root.protocol("WM_DELETE_WINDOW", self.close)
 
     def set_source(self, path: str) -> None:
@@ -132,6 +173,48 @@ class ExchangeWindow:
         path = filedialog.askopenfilename(parent=self.root, filetypes=[("Образы дисков", "*.img")])
         if path:
             self.image.set(path)
+            self.remember_paths()
+
+    def remember_paths(self) -> None:
+        try:
+            save_paths({"exchange": self.image.get(), "disk": self.disk.get(),
+                        "launcher": self.launcher.get()})
+        except OSError as error:
+            messagebox.showwarning("Platinum Fate Exchange",
+                                   f"Настройки действуют до закрытия окна. {error}", parent=self.root)
+
+    def settings(self) -> None:
+        dialog = tk.Toplevel(self.root)
+        dialog.title("Настройки запуска")
+        dialog.transient(self.root)
+        panel = ttk.Frame(dialog, padding=16)
+        panel.grid(sticky="nsew")
+        panel.columnconfigure(0, weight=1)
+        dialog.columnconfigure(0, weight=1)
+        disk = tk.StringVar(value=self.disk.get())
+        launcher = tk.StringVar(value=self.launcher.get())
+
+        def choose(field, filters):
+            selection = filedialog.askopenfilename(parent=dialog, filetypes=filters)
+            if selection:
+                field.set(selection)
+
+        def add_row(row, label, field, filters):
+            ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w")
+            ttk.Entry(panel, textvariable=field, width=65).grid(row=row + 1, column=0, sticky="ew")
+            ttk.Button(panel, text="Выбрать…", command=lambda: choose(field, filters)).grid(
+                row=row + 1, column=1, padx=(8, 0))
+
+        def apply():
+            self.disk.set(disk.get().strip())
+            self.launcher.set(launcher.get().strip())
+            self.remember_paths()
+            dialog.destroy()
+
+        add_row(0, "Системный диск Mac OS 9 (RAW)", disk, [("Образы дисков", "*.img")])
+        add_row(2, "Скрипт запуска из исходников", launcher, [("Скрипт запуска", "run.py")])
+        ttk.Button(panel, text="Сохранить", command=apply).grid(row=4, column=1, pady=(12, 0))
+        dialog.grab_set()
 
     def start(self) -> None:
         if not self.source.get() or not self.image.get():
@@ -142,6 +225,7 @@ class ExchangeWindow:
         name = self.name.get().strip().upper()
         self.working = True
         self.submit.state(["disabled"])
+        self.launch_button.state(["disabled"])
         self.status.set("Готовлю файлы…")
         Thread(target=self.write_archive, args=(source, image, name), daemon=True).start()
         self.root.after(100, self.poll)
@@ -163,6 +247,7 @@ class ExchangeWindow:
                     continue
                 self.working = False
                 self.submit.state(["!disabled"])
+                self.launch_button.state(["!disabled"])
                 self.status.set(text if kind == "done" else "Запись не завершена.")
                 if kind == "error":
                     messagebox.showerror("Platinum Fate Exchange", text, parent=self.root)
@@ -170,12 +255,64 @@ class ExchangeWindow:
         except Empty:
             self.root.after(100, self.poll)
 
+    def launch(self) -> None:
+        image = Path(self.image.get().strip()).expanduser()
+        disk = Path(self.disk.get().strip()).expanduser()
+        launcher = Path(self.launcher.get().strip()).expanduser()
+        if not image.is_file():
+            messagebox.showwarning("Platinum Fate Exchange", "Укажи образ EXCHANGE.", parent=self.root)
+            return
+        if not disk.is_file() or not launcher.is_file():
+            messagebox.showerror("Platinum Fate Exchange",
+                                 "В настройках запуска укажи системный диск и скрипт run.py.",
+                                 parent=self.root)
+            return
+        errors = None
+        try:
+            errors = tempfile.TemporaryFile()
+            process = subprocess.Popen(
+                [sys.executable, launcher, "--disk", disk.resolve(), "--share-disk", image.resolve()],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=errors, start_new_session=True,
+            )
+        except OSError as error:
+            if errors is not None:
+                errors.close()
+            messagebox.showerror("Platinum Fate Exchange", str(error), parent=self.root)
+            return
+        self.launch_button.state(["disabled"])
+        self.submit.state(["disabled"])
+        self.status.set("Запускаю Mac OS 9…")
+        self.root.after(200, self.poll_emulator, process, errors)
+        self.remember_paths()
+
+    def poll_emulator(self, process, errors) -> None:
+        result = process.poll()
+        if result is None:
+            self.status.set("Эмулятор работает. Выключи Mac OS перед записью на EXCHANGE.")
+            self.root.after(500, self.poll_emulator, process, errors)
+            return
+        self.launch_button.state(["!disabled"])
+        self.submit.state(["!disabled"])
+        with errors:
+            if result == 0:
+                self.status.set("Эмулятор закрыт. Можно записывать файлы на EXCHANGE.")
+                return
+            self.status.set("Эмулятор завершился с ошибкой.")
+            size = errors.seek(0, os.SEEK_END)
+            errors.seek(max(0, size - 4096))
+            detail = errors.read().decode("utf-8", errors="replace").strip()
+            detail = re.sub(r"\bqemu(?:-system-[\w-]+)?\b", "Platinum Fate", detail,
+                            flags=re.IGNORECASE)
+            messagebox.showerror("Platinum Fate Exchange", detail or f"Код выхода: {result}",
+                                 parent=self.root)
+
     def close(self) -> None:
         if not self.working:
             self.root.destroy()
 
 
 if __name__ == "__main__":
-    root = tk.Tk()
+    root = tk.Tk(className="PlatinumFateExchange")
     ExchangeWindow(root)
     root.mainloop()

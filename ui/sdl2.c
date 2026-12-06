@@ -79,6 +79,7 @@ static struct sdl2_console *get_scon_from_window(uint32_t window_id)
 
 void sdl2_window_create(struct sdl2_console *scon)
 {
+    const char *icon_path = SDL_GetHint("PLATINUM_FATE_ICON");
     int flags = 0;
 
     if (!scon->surface) {
@@ -105,6 +106,14 @@ void sdl2_window_create(struct sdl2_console *scon)
                                          surface_width(scon->surface),
                                          surface_height(scon->surface),
                                          flags);
+    if (scon->real_window && icon_path) {
+        SDL_Surface *icon = SDL_LoadBMP(icon_path);
+
+        if (icon) {
+            SDL_SetWindowIcon(scon->real_window, icon);
+            SDL_FreeSurface(icon);
+        }
+    }
     if (scon->opengl) {
         const char *driver = "opengl";
 
@@ -166,7 +175,6 @@ static void sdl2_redraw(struct sdl2_console *scon)
 static void sdl_update_caption(struct sdl2_console *scon)
 {
     char win_title[1024];
-    char icon_title[1024];
     const char *status = "";
 
     if (!runstate_is_running()) {
@@ -191,13 +199,12 @@ static void sdl_update_caption(struct sdl2_console *scon)
         }
     }
 
-    if (qemu_name) {
-        snprintf(win_title, sizeof(win_title), "QEMU (%s-%d)%s", qemu_name,
-                 scon->idx, status);
-        snprintf(icon_title, sizeof(icon_title), "QEMU (%s)", qemu_name);
+    if (scon->idx == 0) {
+        snprintf(win_title, sizeof(win_title), "%s%s",
+                 qemu_name ?: "Platinum Fate", status);
     } else {
-        snprintf(win_title, sizeof(win_title), "QEMU%s", status);
-        snprintf(icon_title, sizeof(icon_title), "QEMU");
+        snprintf(win_title, sizeof(win_title), "%s [%d]%s",
+                 qemu_name ?: "Platinum Fate", scon->idx + 1, status);
     }
 
     if (scon->real_window) {
@@ -873,13 +880,14 @@ static void sdl2_display_init(DisplayState *ds, DisplayOptions *o)
     uint8_t data = 0;
     int i;
     SDL_SysWMinfo info;
-    SDL_Surface *icon = NULL;
-    char *dir;
 
     assert(o->type == DISPLAY_TYPE_SDL);
 
     platinum_fate_hotkeys = SDL_GetHintBoolean("PLATINUM_FATE_HOTKEYS",
                                                SDL_FALSE);
+#ifdef SDL_HINT_APP_NAME
+    SDL_SetHint(SDL_HINT_APP_NAME, "Platinum Fate");
+#endif
 
     if (SDL_GetHintBoolean("QEMU_ENABLE_SDL_LOGGING", SDL_FALSE)) {
         SDL_LogSetAllPriority(SDL_LOG_PRIORITY_VERBOSE);
@@ -959,23 +967,6 @@ static void sdl2_display_init(DisplayState *ds, DisplayOptions *o)
 #endif
         }
 #endif
-    }
-
-#ifdef CONFIG_SDL_IMAGE
-    dir = get_relocated_path(CONFIG_QEMU_ICONDIR "/hicolor/128x128/apps/qemu.png");
-    icon = IMG_Load(dir);
-#else
-    /* Load a 32x32x4 image. White pixels are transparent. */
-    dir = get_relocated_path(CONFIG_QEMU_ICONDIR "/hicolor/32x32/apps/qemu.bmp");
-    icon = SDL_LoadBMP(dir);
-    if (icon) {
-        uint32_t colorkey = SDL_MapRGB(icon->format, 255, 255, 255);
-        SDL_SetColorKey(icon, SDL_TRUE, colorkey);
-    }
-#endif
-    g_free(dir);
-    if (icon) {
-        SDL_SetWindowIcon(sdl2_console[0].real_window, icon);
     }
 
     mouse_mode_notifier.notify = sdl_mouse_mode_change;

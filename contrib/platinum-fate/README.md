@@ -45,17 +45,20 @@ OpenBIOS предыдущего Platinum Fate и CUDA/ADB:
 ### Оконный конвертер для Linux
 
 ```sh
-sudo apt install ./build-pf/platinum-fate-exchange_1.0.0_all.deb
+sudo apt install ./build-pf/platinum-fate-exchange_1.2.0_all.deb
 ```
 
-Откройте **Platinum Fate Exchange** из меню приложений, выберите файл или
-папку и нажмите **Упаковать и записать**. После загрузки гостя перетащите
+Откройте **Platinum Fate Exchange** из меню приложений. Пока эмулятор
+выключен, выберите файл или папку и нажмите **Упаковать и записать**.
+Кнопка **Запустить Mac OS 9** загружает локальный эмулятор и подключает
+выбранный образ EXCHANGE. После загрузки гостя перетащите
 ZIP с EXCHANGE на значок StuffIt Expander. В установленной системе он лежит
 в «Программы (Mac OS 9) → Утилиты Интернет → Aladdin Folder → StuffIt Expander 5.5».
 Упаковка использует обычный
 ZIP без ZIP64. Для существующих классических приложений Mac используйте
 заранее подготовленный архив с сохранёнными ветвями ресурсов.
 
+[Пошаговое руководство по Exchange](EXCHANGE.md).
 Сборка пакета: `./contrib/platinum-fate/desktop/build-deb.sh`.
 
 ### Командная строка
@@ -76,7 +79,10 @@ ZIP без ZIP64. Для существующих классических пр�
 Готовый локальный бинарник находится в `build-pf/qemu-system-ppc`.
 Исходники QEMU 9.1 требуют пути конфигурации без пробелов. Символьная
 ссылка позволяет собрать их в текущем рабочем каталоге с пробелами.
-В этой копии уже подготовлены зависимости Meson для сборки офлайн.
+При первой сборке с чистого клона конфигуратор загружает зависимости Meson.
+Для локальной копии с подготовленными зависимостями можно добавить
+`--disable-download`. На Debian нужны `build-essential`, `ninja-build`,
+`pkg-config`, `python3-venv`, `libglib2.0-dev`, `libsdl2-dev` и `git`.
 
 ```sh
 qemu_src=$PWD
@@ -86,7 +92,7 @@ mkdir "$qemu_work/build"
 (
   cd "$qemu_work/build"
   "$qemu_work/src/configure" --target-list=ppc-softmmu --enable-sdl \
-    --disable-docs --disable-werror --disable-download --disable-pixman -Dfdt=internal
+    --disable-docs --disable-werror --disable-pixman -Dfdt=internal
   ninja qemu-system-ppc
 )
 mkdir -p build-pf
